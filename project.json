@@ -1,0 +1,27 @@
+{
+  "overview": "Hue9 is a premium Color Sudoku mobile game where you solve 9x9 puzzles using 9 vivid colors instead of numbers. Features three difficulty levels, daily challenges, real-time validation, hints, animations, and persistent stats — all with a polished dark UI.",
+  "features": [
+    "9x9 color grid with Red, Orange, Yellow, Green, Teal, Blue, Purple, Pink, White",
+    "Backtracking algorithm for guaranteed unique puzzles",
+    "Three difficulty levels: Easy, Medium, Hard",
+    "Daily Challenge with date-seeded puzzles",
+    "Real-time validation with error highlighting and shake animation",
+    "Hint system with up to 3 hints per game",
+    "Animated Victory screen with confetti",
+    "Full Stats tracking with streaks and best times",
+    "Sound effects with mute toggle",
+    "localStorage persistence for game state, stats, and settings",
+    "9 fully functional screens with smooth transitions"
+  ],
+  "category": "game",
+  "tags": [
+    "sudoku",
+    "puzzle",
+    "color",
+    "mobile",
+    "game",
+    "daily-challenge",
+    "brain-teaser"
+  ],
+  "last_updated": "2026-04-21T10:45:15.860Z"
+}
