@@ -1,4 +1,6 @@
+import { ShareCard } from "@/components/ShareCard";
 import { formatTime } from "@/lib/formatTime";
+import { HAPTIC_VICTORY, haptic } from "@/lib/haptics";
 import { getPKTDateString, useDailyStore } from "@/stores/dailyStore";
 import { useGameStore } from "@/stores/gameStore";
 import { useProgressStore } from "@/stores/progressStore";
@@ -403,10 +405,15 @@ export default function VictoryPage() {
   const { markCompleted, markPuzzleCompleted, isPuzzleCompleted } =
     useDailyStore();
 
-  const [copied, setCopied] = useState(false);
+  const [showShareCard, setShowShareCard] = useState(false);
   const [showUnlock, setShowUnlock] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordedRef = useRef(false);
+
+  // Fire victory haptic once on mount
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run-once mount effect
+  useEffect(() => {
+    haptic(HAPTIC_VICTORY);
+  }, []);
 
   const isDaily = source === "daily";
   const hintsUsed = 3 - hintsRemaining;
@@ -490,22 +497,9 @@ export default function VictoryPage() {
     }
   }, [isDaily, isLastLevelOfMode, pendingUnlock]);
 
-  function handleShare() {
-    const starStr = "⭐".repeat(stars);
-    const modeLabel = MODES[mode].name;
-    const text = `🎨 HueDoku – ${isDaily ? "Daily Challenge" : `${modeLabel} ${difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Lv.${level}`} complete!\n${starStr} ${stars}/3 stars\n⏱ ${formatTime(elapsed)}  ❌ ${mistakes} mistakes  💡 ${hintsUsed} hints\nPlay at huedoku.game`;
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => setCopied(false), 2500);
-    });
+  function handleOpenShare() {
+    setShowShareCard(true);
   }
-
-  useEffect(() => {
-    return () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    };
-  }, []);
 
   function handleNextLevel() {
     if (!nextLevel) return;
@@ -638,7 +632,7 @@ export default function VictoryPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.7 }}
         >
-          {/* DAILY FLOW: Back to Daily + Home */}
+          {/* DAILY FLOW: Back to Daily + Share + Home */}
           {isDaily ? (
             <>
               <button
@@ -656,6 +650,20 @@ export default function VictoryPage() {
               </button>
               <button
                 type="button"
+                data-ocid="victory.share_button"
+                onClick={handleOpenShare}
+                className="w-full py-3.5 rounded-2xl font-semibold flex items-center justify-center gap-2 transition-smooth active:scale-95"
+                style={{
+                  background: "#ffffff0a",
+                  border: "1px solid #ffffff18",
+                  color: "#ffffffcc",
+                }}
+              >
+                <Share2 size={16} />
+                Share Result 📤
+              </button>
+              <button
+                type="button"
                 data-ocid="victory.home_button"
                 onClick={() => navigate({ to: "/home" })}
                 className="w-full py-3 rounded-2xl font-medium flex items-center justify-center gap-2 text-muted-foreground transition-smooth active:scale-95 border border-border/20"
@@ -670,16 +678,16 @@ export default function VictoryPage() {
               <button
                 type="button"
                 data-ocid="victory.share_button"
-                onClick={handleShare}
+                onClick={handleOpenShare}
                 className="w-full py-3.5 rounded-2xl font-semibold flex items-center justify-center gap-2 transition-smooth active:scale-95"
                 style={{
-                  background: copied ? "#06D6A015" : "#ffffff0a",
-                  border: `1px solid ${copied ? "#06D6A040" : "#ffffff18"}`,
-                  color: copied ? "#06D6A0" : "#ffffffcc",
+                  background: "#ffffff0a",
+                  border: "1px solid #ffffff18",
+                  color: "#ffffffcc",
                 }}
               >
                 <Share2 size={16} />
-                {copied ? "Copied to clipboard!" : "Share Result"}
+                Share Result 📤
               </button>
               <button
                 type="button"
@@ -712,16 +720,16 @@ export default function VictoryPage() {
               <button
                 type="button"
                 data-ocid="victory.share_button"
-                onClick={handleShare}
+                onClick={handleOpenShare}
                 className="w-full py-3.5 rounded-2xl font-semibold flex items-center justify-center gap-2 transition-smooth active:scale-95"
                 style={{
-                  background: copied ? "#06D6A015" : "#ffffff0a",
-                  border: `1px solid ${copied ? "#06D6A040" : "#ffffff18"}`,
-                  color: copied ? "#06D6A0" : "#ffffffcc",
+                  background: "#ffffff0a",
+                  border: "1px solid #ffffff18",
+                  color: "#ffffffcc",
                 }}
               >
                 <Share2 size={16} />
-                {copied ? "Copied to clipboard!" : "Share Result"}
+                Share Result 📤
               </button>
               <button
                 type="button"
@@ -755,6 +763,25 @@ export default function VictoryPage() {
             newMode={pendingUnlock}
             onDismiss={handleUnlockGoHome}
             onStartNew={handleUnlockStartNew}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* ── Share Result Card ── */}
+      <AnimatePresence>
+        {showShareCard && (
+          <ShareCard
+            mode={mode}
+            difficulty={difficulty}
+            level={level}
+            isDaily={isDaily}
+            dailyNumber={isDaily ? level : undefined}
+            elapsed={elapsed}
+            mistakes={mistakes}
+            hintsUsed={hintsUsed}
+            stars={stars}
+            grid={grid}
+            onClose={() => setShowShareCard(false)}
           />
         )}
       </AnimatePresence>

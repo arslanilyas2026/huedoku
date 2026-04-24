@@ -1,27 +1,26 @@
 {
-  "overview": "Hue9 is a premium Color Sudoku mobile game where you solve 9x9 puzzles using 9 vivid colors instead of numbers. Features three difficulty levels, daily challenges, real-time validation, hints, animations, and persistent stats — all with a polished dark UI.",
+  "overview": "HueDoku is a premium mobile-first Color Sudoku game where numbers are replaced with vivid colors. Features three modes (Mini 3×3, Mid 6×6, Classic 9×9), 90 unique puzzles, daily challenges, colorblind mode, undo/redo history, haptic feedback, streak protection shields, and shareable result cards.",
   "features": [
-    "9x9 color grid with Red, Orange, Yellow, Green, Teal, Blue, Purple, Pink, White",
-    "Backtracking algorithm for guaranteed unique puzzles",
-    "Three difficulty levels: Easy, Medium, Hard",
-    "Daily Challenge with date-seeded puzzles",
-    "Real-time validation with error highlighting and shake animation",
-    "Hint system with up to 3 hints per game",
-    "Animated Victory screen with confetti",
-    "Full Stats tracking with streaks and best times",
-    "Sound effects with mute toggle",
-    "localStorage persistence for game state, stats, and settings",
-    "9 fully functional screens with smooth transitions"
+    "Color Sudoku gameplay in 3 modes: Mini 3×3, Mid 6×6, Classic 9×9",
+    "90 algorithmically generated unique puzzles across 3 difficulty tiers",
+    "Daily Challenge with 10-day cycle, streak tracking, and streak shield protection",
+    "Colorblind Mode with distinct symbols overlaid on every colored cell and palette",
+    "Full undo/redo history with move counter",
+    "Haptic feedback with custom vibration patterns for all game events",
+    "Shareable result card with puzzle stats, color grid, and social share support",
+    "Persistent local storage for all progress, stats, and settings",
+    "Animated dark-theme UI with confetti, glow effects, and smooth transitions"
   ],
-  "category": "game",
+  "category": "games",
   "tags": [
     "sudoku",
-    "puzzle",
-    "color",
-    "mobile",
-    "game",
+    "color-puzzle",
+    "brain-game",
     "daily-challenge",
-    "brain-teaser"
+    "mobile-game",
+    "logic-puzzle",
+    "colorblind-accessible",
+    "haptic-feedback"
   ],
-  "last_updated": "2026-04-21T10:45:15.860Z"
+  "last_updated": "2026-04-22T22:25:26.383Z"
 }

@@ -1,4 +1,14 @@
+import { ColorblindSymbol } from "@/components/ColorblindSymbol";
 import { formatTime } from "@/lib/formatTime";
+import {
+  HAPTIC_BOX,
+  HAPTIC_ERROR,
+  HAPTIC_HINT,
+  HAPTIC_PLACE,
+  HAPTIC_SELECT,
+  HAPTIC_UNDO,
+  haptic,
+} from "@/lib/haptics";
 import { getCellsForMode } from "@/lib/sudoku";
 import { useGameStore } from "@/stores/gameStore";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -12,7 +22,16 @@ import {
   MODE_COLORS,
 } from "@/types/game";
 import { useNavigate } from "@tanstack/react-router";
-import { Eraser, Heart, Lightbulb, Pause, Play, RotateCcw } from "lucide-react";
+import {
+  Eraser,
+  Heart,
+  Lightbulb,
+  Pause,
+  Play,
+  Redo2,
+  RotateCcw,
+  Undo2,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -228,15 +247,23 @@ export default function GamePage() {
     loadSaved,
     startGame,
     resetGame,
+    undoMove,
+    redoMove,
+    moveHistory,
+    redoStack,
+    moveCount,
   } = useGameStore();
 
   const { recordLoss } = useStatsStore();
-  const { animationsEnabled, autoCheck } = useSettingsStore();
+  const { animationsEnabled, autoCheck, colorblindMode } = useSettingsStore();
 
   const gridSize = useMemo(() => getGridSize(mode), [mode]);
   const totalCells = useMemo(() => getCellsForMode(mode), [mode]);
   const modeColors = useMemo(() => MODE_COLORS[mode], [mode]);
   const modeName = MODES[mode].name;
+
+  const canUndo = moveHistory.length > 0;
+  const canRedo = redoStack.length > 0;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: run-once mount effect
   useEffect(() => {
@@ -280,6 +307,8 @@ export default function GamePage() {
       if (newGlowCells.size > 0) {
         setGlowBoxCells(newGlowCells);
         setTimeout(() => setGlowBoxCells(new Set()), 600);
+        // Only fire haptic for classic 9x9 boxes
+        if (mode === "classic") haptic(HAPTIC_BOX);
       }
     }
 
@@ -332,6 +361,7 @@ export default function GamePage() {
   const handleCellPress = useCallback(
     (idx: number) => {
       if (isPaused || !isActive) return;
+      haptic(HAPTIC_SELECT);
       selectCell(idx);
     },
     [isPaused, isActive, selectCell],
@@ -340,16 +370,26 @@ export default function GamePage() {
   const handleColorPress = useCallback(
     (color: GameColor) => {
       if (isPaused || !isActive) return;
-      // selectColor in store: if a cell is already selected it immediately places
-      // the color and resets selectedColor to null. If no cell selected, it just
-      // highlights the color in the palette — no fill, no sound yet.
+      // Capture mistakes before placement so we can detect errors
+      const mistakesBefore = useGameStore.getState().mistakes;
+      const cellBefore = useGameStore.getState().selectedCell;
       selectColor(color);
+      // Only fire haptic if a cell was already selected (meaning a placement happened)
+      if (cellBefore !== null) {
+        const mistakesAfter = useGameStore.getState().mistakes;
+        if (mistakesAfter > mistakesBefore) {
+          haptic(HAPTIC_ERROR);
+        } else {
+          haptic(HAPTIC_PLACE);
+        }
+      }
     },
     [isPaused, isActive, selectColor],
   );
 
   const handleHint = useCallback(() => {
     if (hintsRemaining <= 0 || !isActive || isPaused) return;
+    haptic(HAPTIC_HINT);
     const emptyBefore = grid
       .map((v, i) => (v === null ? i : -1))
       .filter((i) => i !== -1);
@@ -371,6 +411,17 @@ export default function GamePage() {
     resetGame();
     startGame(mode, difficulty, level, source);
   }, [resetGame, startGame, mode, difficulty, level, source]);
+
+  const handleUndo = useCallback(() => {
+    if (!canUndo || isPaused || !isActive) return;
+    undoMove();
+    haptic(HAPTIC_UNDO);
+  }, [canUndo, isPaused, isActive, undoMove]);
+
+  const handleRedo = useCallback(() => {
+    if (!canRedo || isPaused || !isActive) return;
+    redoMove();
+  }, [canRedo, isPaused, isActive, redoMove]);
 
   // Dynamic grid styles by mode
   const cellGap = mode === "mini" ? "gap-1" : "gap-px";
@@ -398,6 +449,14 @@ export default function GamePage() {
             data-ocid="game.timer"
           >
             {formatTime(elapsed)}
+          </div>
+          {/* Move counter */}
+          <div
+            className="text-xs tabular-nums leading-none mt-0.5"
+            style={{ color: "#ffffff40" }}
+            data-ocid="game.move_counter"
+          >
+            Moves: {moveCount}
           </div>
         </div>
 
@@ -460,10 +519,12 @@ export default function GamePage() {
                 const hasError = autoCheck && errors[idx];
                 // Map color index (1-based) to GameColor
                 const colorIdx = val !== null ? val - 1 : null;
-                const colorHex =
+                const colorKey: GameColor | null =
                   colorIdx !== null
-                    ? COLOR_VALUES[modeColors[colorIdx] ?? modeColors[0]]
+                    ? (modeColors[colorIdx] ?? modeColors[0])
                     : null;
+                const colorHex =
+                  colorKey !== null ? COLOR_VALUES[colorKey] : null;
 
                 const isRowH =
                   !isSelected && rowHighlight(selectedCell, idx, gridSize);
@@ -565,6 +626,10 @@ export default function GamePage() {
                         }}
                       />
                     )}
+
+                    {colorblindMode && colorKey && (
+                      <ColorblindSymbol color={colorKey} />
+                    )}
                   </motion.button>
                 );
               })}
@@ -585,7 +650,7 @@ export default function GamePage() {
                 key={color}
                 data-ocid={`game.color.${color}`}
                 onClick={() => handleColorPress(color)}
-                className="aspect-square rounded-full transition-all duration-100 shrink-0"
+                className="relative aspect-square rounded-full transition-all duration-100 shrink-0 flex items-center justify-center"
                 style={{
                   width: mode === "mini" ? 44 : mode === "mid" ? 40 : 34,
                   height: mode === "mini" ? 44 : mode === "mid" ? 40 : 34,
@@ -600,7 +665,16 @@ export default function GamePage() {
                 whileTap={{ scale: 0.88 }}
                 title={COLOR_LABELS[color]}
                 aria-label={COLOR_LABELS[color]}
-              />
+              >
+                {colorblindMode && (
+                  <ColorblindSymbol
+                    color={color}
+                    size={Math.round(
+                      (mode === "mini" ? 44 : mode === "mid" ? 40 : 34) * 0.42,
+                    )}
+                  />
+                )}
+              </motion.button>
             );
           })}
         </div>
@@ -619,6 +693,34 @@ export default function GamePage() {
             if (selectedCell !== null) eraseCell(selectedCell);
           }}
           icon={<Eraser className="w-5 h-5" style={{ color: "#ffffff80" }} />}
+        />
+
+        {/* Undo */}
+        <ActionTile
+          ocid="game.undo_button"
+          label="Undo"
+          onClick={handleUndo}
+          disabled={!canUndo || isPaused || !isActive}
+          icon={
+            <Undo2
+              className="w-5 h-5"
+              style={{ color: canUndo ? "#ffffff80" : "#ffffff30" }}
+            />
+          }
+        />
+
+        {/* Redo */}
+        <ActionTile
+          ocid="game.redo_button"
+          label="Redo"
+          onClick={handleRedo}
+          disabled={!canRedo || isPaused || !isActive}
+          icon={
+            <Redo2
+              className="w-5 h-5"
+              style={{ color: canRedo ? "#ffffff80" : "#ffffff30" }}
+            />
+          }
         />
 
         {/* Hint */}
@@ -734,6 +836,18 @@ export default function GamePage() {
                     style={{ color: mistakes > 0 ? "#FF3B5C" : "#06D6A0" }}
                   >
                     {mistakes}/3
+                  </span>
+                </div>
+                <div className="w-px h-8" style={{ background: "#ffffff15" }} />
+                <div className="flex flex-col items-center">
+                  <span className="text-xs" style={{ color: "#ffffff40" }}>
+                    Moves
+                  </span>
+                  <span
+                    className="font-mono text-sm font-semibold"
+                    style={{ color: "#ffffffcc" }}
+                  >
+                    {moveCount}
                   </span>
                 </div>
                 <div className="w-px h-8" style={{ background: "#ffffff15" }} />

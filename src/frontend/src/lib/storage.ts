@@ -51,7 +51,11 @@ export const storage = {
   setStats: <T>(value: T) => safeSet(KEYS.STATS, value),
 
   // ─── Settings ──────────────────────────────────────────────────────────────
-  getSettings: <T>(fallback: T) => safeGet(KEYS.SETTINGS, fallback),
+  getSettings: <T extends object>(fallback: T): T => {
+    const saved = safeGet<Partial<T>>(KEYS.SETTINGS, {});
+    // Merge saved values over defaults so new fields always have a value
+    return { ...fallback, ...saved };
+  },
   setSettings: <T>(value: T) => safeSet(KEYS.SETTINGS, value),
 
   // ─── Daily ─────────────────────────────────────────────────────────────────

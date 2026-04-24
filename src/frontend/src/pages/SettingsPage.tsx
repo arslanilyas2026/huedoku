@@ -10,12 +10,15 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
+import { isHapticSupported } from "@/lib/haptics";
 import { type ColorPalette, useSettingsStore } from "@/stores/settingsStore";
 import { useStatsStore } from "@/stores/statsStore";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  Eye,
   Palette,
+  Smartphone,
   Target,
   Trash2,
   Volume2,
@@ -111,10 +114,14 @@ export default function SettingsPage() {
     animationsEnabled,
     autoCheck,
     colorPalette,
+    colorblindMode,
+    hapticEnabled,
     toggleSound,
     toggleAnimations,
     toggleAutoCheck,
     setColorPalette,
+    toggleColorblindMode,
+    toggleHaptic,
   } = useSettingsStore();
   const resetStats = useStatsStore((s) => s.reset);
 
@@ -191,6 +198,28 @@ export default function SettingsPage() {
             ocid="settings.autocheck_switch"
             delay={0.25}
           />
+          <SettingRow
+            icon={<Eye size={16} />}
+            label="Colorblind Mode"
+            description="Adds symbols to each color"
+            checked={colorblindMode}
+            onToggle={toggleColorblindMode}
+            accentColor="#06D6A0"
+            ocid="settings.colorblind_switch"
+            delay={0.3}
+          />
+          {isHapticSupported() && (
+            <SettingRow
+              icon={<Smartphone size={16} />}
+              label="Haptic Feedback"
+              description="Vibration on taps and events"
+              checked={hapticEnabled}
+              onToggle={toggleHaptic}
+              accentColor="#FF9F1C"
+              ocid="settings.haptic_switch"
+              delay={0.35}
+            />
+          )}
         </motion.div>
 
         {/* ── Color Theme ── */}

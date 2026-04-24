@@ -1,9 +1,11 @@
 import { formatTime } from "@/lib/formatTime";
+import { HAPTIC_GAMEOVER, haptic } from "@/lib/haptics";
 import { getCellsForMode } from "@/lib/sudoku";
 import { useGameStore } from "@/stores/gameStore";
 import { useNavigate } from "@tanstack/react-router";
 import { Frown, Home, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
+import { useEffect } from "react";
 
 export default function GameOverPage() {
   const navigate = useNavigate();
@@ -18,6 +20,12 @@ export default function GameOverPage() {
     resetGame,
     startGame,
   } = useGameStore();
+
+  // Fire game over haptic once on mount
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run-once mount effect
+  useEffect(() => {
+    haptic(HAPTIC_GAMEOVER);
+  }, []);
 
   const totalCells = getCellsForMode(mode);
   const filledCells = grid.filter((c) => c !== null).length;

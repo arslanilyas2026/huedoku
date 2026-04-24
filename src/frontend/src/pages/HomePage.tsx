@@ -129,8 +129,15 @@ const MODE_TABS: { mode: GameMode; label: string }[] = [
 
 export default function HomePage() {
   const navigate = useNavigate();
-  const { dailyCompleted } = useDailyStore();
+  const { dailyCompleted, streakShields, checkAndGrantWeeklyShield } =
+    useDailyStore();
   const { currentStreak } = useStatsStore();
+
+  // Grant shield on mount if new week
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run once on mount
+  useEffect(() => {
+    checkAndGrantWeeklyShield();
+  }, []);
   const {
     loadSaved,
     isActive,
@@ -203,7 +210,7 @@ export default function HomePage() {
           transition={{ delay: 0.15, duration: 0.45, ease: "easeOut" }}
         >
           <div
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-full"
             style={{
               background:
                 "linear-gradient(135deg, rgba(255,140,66,0.2) 0%, rgba(255,59,92,0.15) 100%)",
@@ -216,6 +223,17 @@ export default function HomePage() {
               style={{ color: "#FF8C42" }}
             >
               {currentStreak} Day Streak
+            </span>
+            {/* Shield separator */}
+            <span className="text-white/20 text-xs">·</span>
+            {/* Shield indicator */}
+            <span
+              className="text-xs font-semibold font-display flex items-center gap-0.5"
+              style={{
+                color: streakShields >= 1 ? "#FFD166" : "rgba(255,255,255,0.3)",
+              }}
+            >
+              🛡️ {streakShields}
             </span>
           </div>
         </motion.div>

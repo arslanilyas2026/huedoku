@@ -101,6 +101,11 @@ export interface DailyState {
   dailyCompleted: boolean;
   dailyBestTime: number | null;
   puzzleCompletions?: Record<string, boolean>;
+  streakShields?: number;
+  lastShieldGrantWeek?: string;
+  shieldUsedThisWeek?: boolean;
+  shieldJustUsed?: boolean;
+  streakProtectedCount?: number;
 }
 
 export const DIFFICULTY_CLUES: Record<Difficulty, number> = {

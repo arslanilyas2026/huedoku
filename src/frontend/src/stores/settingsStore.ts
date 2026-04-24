@@ -9,26 +9,30 @@ export interface SettingsStore {
   animationsEnabled: boolean;
   autoCheck: boolean;
   colorPalette: ColorPalette;
+  colorblindMode: boolean;
+  hapticEnabled: boolean;
 
   toggleSound: () => void;
   toggleAnimations: () => void;
   toggleAutoCheck: () => void;
   setColorPalette: (p: ColorPalette) => void;
+  toggleColorblindMode: () => void;
+  toggleHaptic: () => void;
   load: () => void;
 }
 
 function loadSettings() {
-  return storage.getSettings<{
-    soundEnabled: boolean;
-    animationsEnabled: boolean;
-    autoCheck: boolean;
-    colorPalette: ColorPalette;
-  }>({
+  const defaults = {
     soundEnabled: true,
     animationsEnabled: true,
     autoCheck: true,
-    colorPalette: "vivid",
-  });
+    colorPalette: "vivid" as ColorPalette,
+    colorblindMode: false,
+    hapticEnabled: true,
+  };
+  const saved = storage.getSettings<typeof defaults>(defaults);
+  // Merge to ensure new fields have defaults even when loading old saved data
+  return { ...defaults, ...saved };
 }
 
 function persist(
@@ -38,6 +42,8 @@ function persist(
     | "toggleAnimations"
     | "toggleAutoCheck"
     | "setColorPalette"
+    | "toggleColorblindMode"
+    | "toggleHaptic"
     | "load"
   >,
 ) {
@@ -46,6 +52,8 @@ function persist(
     animationsEnabled: state.animationsEnabled,
     autoCheck: state.autoCheck,
     colorPalette: state.colorPalette,
+    colorblindMode: state.colorblindMode,
+    hapticEnabled: state.hapticEnabled,
   });
 }
 
@@ -79,6 +87,18 @@ export const useSettingsStore = create<SettingsStore>()((set, get) => {
     setColorPalette: (p: ColorPalette) => {
       set({ colorPalette: p });
       persist({ ...get(), colorPalette: p });
+    },
+
+    toggleColorblindMode: () => {
+      const next = !get().colorblindMode;
+      set({ colorblindMode: next });
+      persist({ ...get(), colorblindMode: next });
+    },
+
+    toggleHaptic: () => {
+      const next = !get().hapticEnabled;
+      set({ hapticEnabled: next });
+      persist({ ...get(), hapticEnabled: next });
     },
 
     load: () => {

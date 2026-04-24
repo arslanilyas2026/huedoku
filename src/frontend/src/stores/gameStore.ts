@@ -20,6 +20,16 @@ import type {
 } from "../types/game";
 import { MODE_COLORS } from "../types/game";
 
+// ─── Move history entry ───────────────────────────────────────────────────────
+
+export interface MoveEntry {
+  cellIndex: number;
+  prevColor: ColorIndex | null;
+  newColor: ColorIndex | null;
+  /** Whether this move triggered a mistake (so undo can reverse it) */
+  wasMistake: boolean;
+}
+
 export interface GameStore {
   // State
   grid: (ColorIndex | null)[];
@@ -42,6 +52,11 @@ export interface GameStore {
   level: number;
   source: "regular" | "daily";
 
+  // Undo / redo / move counter
+  moveHistory: MoveEntry[];
+  redoStack: MoveEntry[];
+  moveCount: number;
+
   // Actions
   startGame: (
     mode: GameMode,
@@ -58,6 +73,8 @@ export interface GameStore {
   tick: () => void;
   resetGame: () => void;
   loadSaved: () => boolean;
+  undoMove: () => void;
+  redoMove: () => void;
 }
 
 const MAX_MISTAKES = 3;
@@ -82,6 +99,9 @@ const INITIAL_STATE = {
   mode: "classic" as GameMode,
   level: 1,
   source: "regular" as "regular" | "daily",
+  moveHistory: [] as MoveEntry[],
+  redoStack: [] as MoveEntry[],
+  moveCount: 0,
 };
 
 function colorToIndex(color: GameColor, mode: GameMode): ColorIndex {
@@ -137,6 +157,9 @@ export const useGameStore = create<GameStore>()(
         hintsRemaining: MAX_HINTS,
         elapsed: 0,
         mistakes: 0,
+        moveHistory: [] as MoveEntry[],
+        redoStack: [] as MoveEntry[],
+        moveCount: 0,
       };
 
       set(newState);
@@ -177,6 +200,16 @@ export const useGameStore = create<GameStore>()(
       if (state.clues[idx]) return;
 
       const colorIdx = colorToIndex(color, state.mode);
+
+      // Save move to history before applying
+      const prevColor = state.grid[idx];
+      const moveEntry: MoveEntry = {
+        cellIndex: idx,
+        prevColor,
+        newColor: colorIdx,
+        wasMistake: false, // will be updated below
+      };
+
       const newGrid = [...state.grid];
       newGrid[idx] = colorIdx;
 
@@ -188,6 +221,7 @@ export const useGameStore = create<GameStore>()(
       if (cellHasError) {
         newMistakes++;
         playSound("error");
+        moveEntry.wasMistake = true;
       } else {
         playSound("fill");
       }
@@ -206,6 +240,10 @@ export const useGameStore = create<GameStore>()(
         isGameOver: lost,
         isActive: !won && !lost,
         selectedColor: null as GameColor | null,
+        // Append to move history, clear redo stack, increment move count
+        moveHistory: [...state.moveHistory, moveEntry],
+        redoStack: [] as MoveEntry[],
+        moveCount: state.moveCount + 1,
       };
 
       set(updated);
@@ -217,15 +255,46 @@ export const useGameStore = create<GameStore>()(
     eraseCell: (idx) => {
       const state = get();
       if (!state.isActive || state.isPaused || state.clues[idx]) return;
-      const newGrid = [...state.grid];
-      newGrid[idx] = null;
-      // Use mode-aware conflict detection
-      const newErrors = getConflictsMultiMode(newGrid, state.mode);
-      const updated = { grid: newGrid, errors: newErrors };
-      set(updated);
-      const merged = { ...state, ...updated };
-      storage.setGame2(merged as unknown as import("../types/game").GameState);
-      storage.setGame(merged);
+
+      // Save move to history before erasing
+      const prevColor = state.grid[idx];
+      if (prevColor !== null) {
+        const moveEntry: MoveEntry = {
+          cellIndex: idx,
+          prevColor,
+          newColor: null,
+          wasMistake: false,
+        };
+        const newGrid = [...state.grid];
+        newGrid[idx] = null;
+        // Use mode-aware conflict detection
+        const newErrors = getConflictsMultiMode(newGrid, state.mode);
+        const updated = {
+          grid: newGrid,
+          errors: newErrors,
+          moveHistory: [...state.moveHistory, moveEntry],
+          redoStack: [] as MoveEntry[],
+          moveCount: state.moveCount + 1,
+        };
+        set(updated);
+        const merged = { ...state, ...updated };
+        storage.setGame2(
+          merged as unknown as import("../types/game").GameState,
+        );
+        storage.setGame(merged);
+      } else {
+        // Cell already empty — still erase but don't push empty move
+        const newGrid = [...state.grid];
+        newGrid[idx] = null;
+        const newErrors = getConflictsMultiMode(newGrid, state.mode);
+        const updated = { grid: newGrid, errors: newErrors };
+        set(updated);
+        const merged = { ...state, ...updated };
+        storage.setGame2(
+          merged as unknown as import("../types/game").GameState,
+        );
+        storage.setGame(merged);
+      }
     },
 
     useHint: () => {
@@ -249,6 +318,8 @@ export const useGameStore = create<GameStore>()(
         hintsRemaining: state.hintsRemaining - 1,
         isComplete: won,
         isActive: !won,
+        // Hints clear redo stack (they are a non-undoable action)
+        redoStack: [] as MoveEntry[],
       };
 
       set(updated);
@@ -276,6 +347,83 @@ export const useGameStore = create<GameStore>()(
       set(INITIAL_STATE);
     },
 
+    undoMove: () => {
+      const state = get();
+      if (state.moveHistory.length === 0) return;
+
+      const history = [...state.moveHistory];
+      const entry = history.pop()!;
+      const redoStack = [...state.redoStack, entry];
+
+      const newGrid = [...state.grid];
+      newGrid[entry.cellIndex] = entry.prevColor;
+
+      const newErrors = getConflictsMultiMode(newGrid, state.mode);
+
+      // Reverse the mistake count if this move was a mistake
+      const newMistakes = entry.wasMistake
+        ? Math.max(0, state.mistakes - 1)
+        : state.mistakes;
+
+      // Re-enable game if it was over due to max mistakes (undo brings us back)
+      const wasGameOver = state.isGameOver && entry.wasMistake;
+      const isActive = wasGameOver ? true : state.isActive;
+      const isGameOver = wasGameOver ? false : state.isGameOver;
+
+      const updated = {
+        grid: newGrid,
+        errors: newErrors,
+        mistakes: newMistakes,
+        isActive,
+        isGameOver,
+        moveHistory: history,
+        redoStack,
+        moveCount: Math.max(0, state.moveCount - 1),
+      };
+
+      set(updated);
+      const merged = { ...state, ...updated };
+      storage.setGame2(merged as unknown as import("../types/game").GameState);
+      storage.setGame(merged);
+    },
+
+    redoMove: () => {
+      const state = get();
+      if (state.redoStack.length === 0) return;
+
+      const redoStack = [...state.redoStack];
+      const entry = redoStack.pop()!;
+      const history = [...state.moveHistory, entry];
+
+      const newGrid = [...state.grid];
+      newGrid[entry.cellIndex] = entry.newColor;
+
+      const newErrors = getConflictsMultiMode(newGrid, state.mode);
+
+      // Re-apply the mistake if redoing a mistake move
+      const newMistakes = entry.wasMistake
+        ? Math.min(MAX_MISTAKES, state.mistakes + 1)
+        : state.mistakes;
+
+      const lost = newMistakes >= MAX_MISTAKES;
+
+      const updated = {
+        grid: newGrid,
+        errors: newErrors,
+        mistakes: newMistakes,
+        isGameOver: lost,
+        isActive: lost ? false : state.isActive,
+        moveHistory: history,
+        redoStack,
+        moveCount: state.moveCount + 1,
+      };
+
+      set(updated);
+      const merged = { ...state, ...updated };
+      storage.setGame2(merged as unknown as import("../types/game").GameState);
+      storage.setGame(merged);
+    },
+
     loadSaved: () => {
       // Try game2 (new multi-mode format) first
       const saved2 = storage.getGame2();
@@ -301,6 +449,10 @@ export const useGameStore = create<GameStore>()(
           isGameOver: saved2.isGameOver ?? false,
           isActive: saved2.isActive ?? false,
           isDaily: saved2.isDaily ?? false,
+          // Don't restore history on load (clean slate for resumed game)
+          moveHistory: [],
+          redoStack: [],
+          moveCount: 0,
         });
         return true;
       }
@@ -327,6 +479,9 @@ export const useGameStore = create<GameStore>()(
         isGameOver: saved.isGameOver ?? false,
         isActive: saved.isActive ?? false,
         isDaily: saved.isDaily ?? false,
+        moveHistory: [],
+        redoStack: [],
+        moveCount: 0,
       });
       return true;
     },

@@ -6,7 +6,70 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { Suspense, lazy } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  Suspense,
+  lazy,
+} from "react";
+
+// ─── Error Boundary ────────────────────────────────────────────────────────────
+interface EBState {
+  hasError: boolean;
+  message: string;
+}
+class ErrorBoundary extends Component<{ children: ReactNode }, EBState> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+  static getDerivedStateFromError(error: Error): EBState {
+    return { hasError: true, message: error?.message ?? "Unknown error" };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[HueDoku] Runtime error:", error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          className="min-h-dvh flex flex-col items-center justify-center gap-5 px-6 text-center"
+          style={{ background: "#0A0A1A" }}
+        >
+          <div className="text-4xl">⚠️</div>
+          <h1
+            className="text-xl font-bold font-display"
+            style={{ color: "#FFD166" }}
+          >
+            Something went wrong
+          </h1>
+          <p
+            className="text-sm max-w-xs"
+            style={{ color: "rgba(255,255,255,0.5)" }}
+          >
+            {this.state.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false, message: "" });
+              window.location.href = "/";
+            }}
+            className="px-6 py-3 rounded-2xl font-semibold text-sm"
+            style={{
+              background: "linear-gradient(135deg, #4361EE, #7B2D8B)",
+              color: "#fff",
+            }}
+          >
+            Restart App
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // Lazy-load pages for performance
 const SplashPage = lazy(() => import("./pages/SplashPage"));
@@ -24,9 +87,11 @@ const LevelSelectPage = lazy(() => import("./pages/LevelSelectPage"));
 function RootLayout() {
   return (
     <div className="dark min-h-dvh bg-[#0A0A1A] text-foreground font-body">
-      <Suspense fallback={<div className="min-h-dvh bg-[#0A0A1A]" />}>
-        <Outlet />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<div className="min-h-dvh bg-[#0A0A1A]" />}>
+          <Outlet />
+        </Suspense>
+      </ErrorBoundary>
       <Toaster theme="dark" position="top-center" />
     </div>
   );

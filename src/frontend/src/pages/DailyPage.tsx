@@ -309,8 +309,16 @@ function GapScreen({
 
 export default function DailyPage() {
   const navigate = useNavigate();
-  const { checkReset, isPuzzleCompleted, markPuzzleCompleted } =
-    useDailyStore();
+  const {
+    checkReset,
+    isPuzzleCompleted,
+    markPuzzleCompleted,
+    checkAndGrantWeeklyShield,
+    clearShieldNotification,
+    shieldJustUsed,
+    streakProtectedCount,
+    streakShields,
+  } = useDailyStore();
   const { unlockedModes } = useProgressStore();
   const { currentStreak } = useStatsStore();
 
@@ -319,12 +327,27 @@ export default function DailyPage() {
   const cycleInfo = useMemo(() => getCycleInfo(today), [today]);
 
   const [countdown, setCountdown] = useState(cycleInfo.secondsUntilNext);
+  // Shield notification banner state
+  const [shieldBannerMsg, setShieldBannerMsg] = useState<string | null>(null);
 
   const activeMode = getHighestUnlockedMode(unlockedModes);
 
   useEffect(() => {
     checkReset();
-  }, [checkReset]);
+    checkAndGrantWeeklyShield();
+  }, [checkReset, checkAndGrantWeeklyShield]);
+
+  // Show shield notification if shield was just consumed
+  useEffect(() => {
+    if (shieldJustUsed && streakProtectedCount > 0) {
+      setShieldBannerMsg(
+        `🛡️ Streak Shield used! Your ${streakProtectedCount} day streak is safe.`,
+      );
+      clearShieldNotification();
+      const timer = setTimeout(() => setShieldBannerMsg(null), 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [shieldJustUsed, streakProtectedCount, clearShieldNotification]);
 
   // Live countdown ticker (recalculates every second)
   useEffect(() => {
@@ -417,6 +440,31 @@ export default function DailyPage() {
       className="relative min-h-dvh flex flex-col bg-[#0A0A1A] px-5 pb-12 overflow-hidden"
       data-ocid="daily.page"
     >
+      {/* ── Shield notification banner ── */}
+      {shieldBannerMsg && (
+        <motion.div
+          className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center px-5 pt-safe"
+          initial={{ y: -80, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: -80, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 300, damping: 25 }}
+          data-ocid="daily.shield_banner"
+        >
+          <div
+            className="w-full max-w-sm mt-3 px-4 py-3 rounded-2xl flex items-center gap-3 shadow-lg"
+            style={{
+              background:
+                "linear-gradient(135deg, rgba(255,180,0,0.95) 0%, rgba(255,140,0,0.95) 100%)",
+              border: "1px solid rgba(255,200,50,0.5)",
+            }}
+          >
+            <span className="text-xl flex-shrink-0">🛡️</span>
+            <p className="text-sm font-semibold text-[#0A0A1A] leading-snug">
+              {shieldBannerMsg}
+            </p>
+          </div>
+        </motion.div>
+      )}
       {/* Ambient */}
       <div
         className="absolute inset-0 pointer-events-none"
@@ -498,7 +546,7 @@ export default function DailyPage() {
         <>
           {/* Subtitle row */}
           <motion.div
-            className="relative z-10 flex items-center justify-between mb-4"
+            className="relative z-10 flex items-center justify-between mb-3"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.18 }}
@@ -507,21 +555,43 @@ export default function DailyPage() {
               3 puzzles · Resets at 5:00 AM PKT
             </p>
             {currentStreak > 0 && (
-              <div
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
-                style={{
-                  background:
-                    "linear-gradient(135deg, rgba(255,140,66,0.18) 0%, rgba(255,59,92,0.12) 100%)",
-                  border: "1px solid rgba(255,140,66,0.3)",
-                }}
-              >
-                <Flame className="w-3.5 h-3.5" style={{ color: "#FF8C42" }} />
-                <span
-                  className="text-xs font-semibold font-display"
-                  style={{ color: "#FF8C42" }}
+              <div className="flex flex-col items-end gap-1">
+                <div
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+                  style={{
+                    background:
+                      "linear-gradient(135deg, rgba(255,140,66,0.18) 0%, rgba(255,59,92,0.12) 100%)",
+                    border: "1px solid rgba(255,140,66,0.3)",
+                  }}
                 >
-                  {currentStreak} Day Streak
-                </span>
+                  <Flame className="w-3.5 h-3.5" style={{ color: "#FF8C42" }} />
+                  <span
+                    className="text-xs font-semibold font-display"
+                    style={{ color: "#FF8C42" }}
+                  >
+                    {currentStreak} Day Streak
+                  </span>
+                </div>
+                {/* Shield status */}
+                <div className="flex flex-col items-end gap-0.5">
+                  <span
+                    className="text-[11px] font-semibold font-display"
+                    style={{
+                      color:
+                        streakShields >= 1
+                          ? "#4ade80"
+                          : "rgba(255,255,255,0.35)",
+                    }}
+                    data-ocid="daily.shield_status"
+                  >
+                    {streakShields >= 1
+                      ? "🛡️ Streak Shield: Available"
+                      : "🛡️ Streak Shield: Used this week"}
+                  </span>
+                  <span className="text-[10px] text-white/30">
+                    Renews every Monday
+                  </span>
+                </div>
               </div>
             )}
           </motion.div>
