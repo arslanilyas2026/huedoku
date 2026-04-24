@@ -17,46 +17,89 @@ export function getPKTDateString(): string {
   return `${y}-${m}-${day}`;
 }
 
-/** Fixed epoch: Jan 1 2026 00:00 UTC */
-const EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0, 0);
-
 export interface DailyCycleInfo {
   isActive: boolean;
   /** 1-10 during active period, null during gap */
   cycleDay: number | null;
-  /** 0-19: < 10 = active, >= 10 = gap */
+  /** 0-19: < 10 = active, >= 10 = gap (kept for API compat; mapped from monthly windows) */
   activePeriodIndex: number;
-  /** ms until next cycle starts (gap period only) */
+  /** ms until next active window starts (gap period only) */
   msUntilNextCycle: number;
   /** ms until next PKT 5 AM reset (active period) */
   msUntilReset: number;
   pktDateString: string;
 }
 
+/**
+ * Monthly window cycle (all times PKT = UTC+5, reset at 5AM PKT = midnight UTC):
+ * - Day 1–10  → ACTIVE Window 1, cycleDay = day-of-month
+ * - Day 11–20 → GAP, next active = day 21 at 5AM PKT
+ * - Day 21–30 → ACTIVE Window 2, cycleDay = day-of-month - 20
+ * - Day 31+   → GAP, next active = day 1 of next month at 5AM PKT
+ */
 export function getDailyCycleInfo(): DailyCycleInfo {
   const now = Date.now();
+  // PKT = UTC+5; 5AM PKT daily reset = midnight UTC
   const pktNow = now + 5 * 3600 * 1000;
-  const daysSinceEpoch = Math.floor((pktNow - EPOCH_MS) / 86400000);
-  const activePeriodIndex = ((daysSinceEpoch % 20) + 20) % 20;
-  const isActive = activePeriodIndex < 10;
-  const cycleDay = isActive ? activePeriodIndex + 1 : null;
 
-  // ms until next 5 AM PKT (= next UTC midnight)
+  // Current PKT calendar date (using UTC methods on pkt-shifted time)
+  const pktDate = new Date(pktNow);
+  const year = pktDate.getUTCFullYear();
+  const month = pktDate.getUTCMonth() + 1; // 1-indexed
+  const dom = pktDate.getUTCDate(); // day-of-month in PKT
+
+  // ms until next midnight UTC (= next 5AM PKT reset)
   const pktDayStart = Math.floor(pktNow / 86400000) * 86400000;
-  const nextPktDayStart = pktDayStart + 86400000;
-  const nextUTCMidnight = nextPktDayStart - 5 * 3600 * 1000;
-  const msUntilReset = nextUTCMidnight - now;
+  const nextPktDayStartUTC = pktDayStart + 86400000 - 5 * 3600 * 1000;
+  const msUntilReset = Math.max(0, nextPktDayStartUTC - now);
 
-  // ms until next cycle (when activePeriodIndex next == 0)
+  function msUntilPKTDay(
+    targetYear: number,
+    targetMonth: number,
+    targetDom: number,
+  ): number {
+    // 5AM PKT = midnight UTC
+    const targetUTC = Date.UTC(
+      targetYear,
+      targetMonth - 1,
+      targetDom,
+      0,
+      0,
+      0,
+      0,
+    );
+    return Math.max(0, targetUTC - now);
+  }
+
+  let isActive: boolean;
+  let cycleDay: number | null;
+  let activePeriodIndex: number;
   let msUntilNextCycle = 0;
-  if (!isActive) {
-    const daysIntoGap = activePeriodIndex - 10;
-    const daysRemaining = 20 - activePeriodIndex;
-    void daysIntoGap;
-    const nextCyclePktDay =
-      Math.floor(pktNow / 86400000) * 86400000 + daysRemaining * 86400000;
-    const nextCycleUTC = nextCyclePktDay - 5 * 3600 * 1000;
-    msUntilNextCycle = nextCycleUTC - now;
+
+  if (dom >= 1 && dom <= 10) {
+    // ACTIVE Window 1
+    isActive = true;
+    cycleDay = dom;
+    activePeriodIndex = dom - 1; // 0–9 (compat: < 10 = active)
+  } else if (dom >= 11 && dom <= 20) {
+    // GAP → next active: day 21 of current month
+    isActive = false;
+    cycleDay = null;
+    activePeriodIndex = 10 + (dom - 11); // 10–19 (compat: >= 10 = gap)
+    msUntilNextCycle = msUntilPKTDay(year, month, 21);
+  } else if (dom >= 21 && dom <= 30) {
+    // ACTIVE Window 2
+    isActive = true;
+    cycleDay = dom - 20; // 1–10
+    activePeriodIndex = dom - 21; // 0–9 (compat: < 10 = active)
+  } else {
+    // GAP (day 31+) → next active: day 1 of next month
+    isActive = false;
+    cycleDay = null;
+    activePeriodIndex = 15; // arbitrary compat value >= 10
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const nextYear = month === 12 ? year + 1 : year;
+    msUntilNextCycle = msUntilPKTDay(nextYear, nextMonth, 1);
   }
 
   return {

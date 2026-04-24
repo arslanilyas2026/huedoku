@@ -63,49 +63,77 @@ function getSecondsUntilNext5AMPKT(): number {
 }
 
 /**
- * 10-day active cycle → 10-day gap, repeating forever.
- * Epoch: 2026-01-01 (the PKT day starting at 5 AM) as "day 0 of cycle 0".
+ * Monthly window cycle system:
+ * - Day 1–10  of calendar month → ACTIVE (Window 1), cycleDay = day-of-month (1–10)
+ * - Day 11–20 of calendar month → GAP, countdown to day 21 at 5AM PKT
+ * - Day 21–30 of calendar month → ACTIVE (Window 2), cycleDay = day-of-month - 20 (1–10)
+ * - Day 31+   of calendar month → GAP, countdown to day 1 of next month at 5AM PKT
+ *
+ * "Current day" uses PKT calendar day with 5AM PKT as the daily reset boundary.
  */
 interface CycleInfo {
   phase: "active" | "gap";
-  cycleDay: number; // 1-10 (only when active)
-  secondsUntilNext: number; // until next 5AM PKT (active) or until cycle resumes (gap)
+  cycleDay: number; // 1-10 (only when active; 0 during gap)
+  secondsUntilNext: number; // until next 5AM PKT (active) or until next active window (gap)
+}
+
+/** Returns seconds from now until a specific PKT calendar day (dayOfMonth) of targetMonth/targetYear at 5AM PKT */
+function secondsUntilPKTDay(
+  targetYear: number,
+  targetMonth: number, // 1-indexed
+  targetDayOfMonth: number,
+): number {
+  // 5AM PKT = 0AM UTC (UTC+5, so 5AM PKT - 5h = midnight UTC)
+  const targetUTCMs = Date.UTC(
+    targetYear,
+    targetMonth - 1,
+    targetDayOfMonth,
+    0, // 0h UTC = 5AM PKT
+    0,
+    0,
+    0,
+  );
+  return Math.max(0, Math.floor((targetUTCMs - Date.now()) / 1000));
 }
 
 function getCycleInfo(daySeed: string): CycleInfo {
-  // Epoch: 2026-01-01, treated as start of "active day 1"
-  const EPOCH_DATE = "2026-01-01";
-  function seedToEpochDays(seed: string): number {
-    const [y1, m1, d1] = EPOCH_DATE.split("-").map(Number);
-    const [y2, m2, d2] = seed.split("-").map(Number);
-    const t1 = Date.UTC(y1, m1 - 1, d1);
-    const t2 = Date.UTC(y2, m2 - 1, d2);
-    return Math.round((t2 - t1) / 86400000);
-  }
+  const [year, month, dayStr] = daySeed.split("-").map(Number);
+  const dom = dayStr; // day-of-month in PKT
 
-  const CYCLE = 20; // 10 active + 10 gap
-  const dayIndex = seedToEpochDays(daySeed);
-  const posInCycle = ((dayIndex % CYCLE) + CYCLE) % CYCLE;
-
-  if (posInCycle < 10) {
+  // ACTIVE Window 1: days 1–10
+  if (dom >= 1 && dom <= 10) {
     return {
       phase: "active",
-      cycleDay: posInCycle + 1,
+      cycleDay: dom,
       secondsUntilNext: getSecondsUntilNext5AMPKT(),
     };
   }
 
-  // Gap phase: days remaining = 10 - (posInCycle - 10)
-  const gapDaysPassed = posInCycle - 10; // 0-9
-  const gapDaysLeft = 10 - gapDaysPassed; // 1-10
-  // Seconds = remaining full days × 86400 + seconds until today's 5AM flips
-  const secondsUntilNext =
-    (gapDaysLeft - 1) * 86400 + getSecondsUntilNext5AMPKT();
+  // GAP: days 11–20 → count down to day 21 at 5AM PKT (same month)
+  if (dom >= 11 && dom <= 20) {
+    return {
+      phase: "gap",
+      cycleDay: 0,
+      secondsUntilNext: secondsUntilPKTDay(year, month, 21),
+    };
+  }
 
+  // ACTIVE Window 2: days 21–30
+  if (dom >= 21 && dom <= 30) {
+    return {
+      phase: "active",
+      cycleDay: dom - 20,
+      secondsUntilNext: getSecondsUntilNext5AMPKT(),
+    };
+  }
+
+  // GAP: day 31+ → count down to day 1 of next month at 5AM PKT
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
   return {
     phase: "gap",
     cycleDay: 0,
-    secondsUntilNext,
+    secondsUntilNext: secondsUntilPKTDay(nextYear, nextMonth, 1),
   };
 }
 
@@ -262,20 +290,6 @@ function GapScreen({
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Next cycle preview */}
-      <div
-        className="w-full rounded-xl px-4 py-3"
-        style={{
-          background: "rgba(255,255,255,0.025)",
-          border: "1px solid rgba(255,255,255,0.06)",
-        }}
-      >
-        <p className="text-xs text-white/40 mb-1">Next cycle preview</p>
-        <p className="text-sm font-display font-semibold text-white/70">
-          Day 1 — Easy L1, Medium L1, Hard L1
-        </p>
       </div>
 
       {/* Play regular levels */}
@@ -504,31 +518,22 @@ export default function DailyPage() {
             {formattedDate}
           </motion.p>
         </div>
-        {/* Phase badge */}
-        <motion.div
-          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold flex-shrink-0"
-          style={{
-            background:
-              cycleInfo.phase === "active"
-                ? "rgba(255,209,102,0.1)"
-                : "rgba(255,255,255,0.06)",
-            border:
-              cycleInfo.phase === "active"
-                ? "1px solid rgba(255,209,102,0.25)"
-                : "1px solid rgba(255,255,255,0.1)",
-            color:
-              cycleInfo.phase === "active"
-                ? "#FFD166"
-                : "rgba(255,255,255,0.4)",
-          }}
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.15 }}
-        >
-          {cycleInfo.phase === "active"
-            ? `Day ${cycleInfo.cycleDay}/10`
-            : "Gap Period"}
-        </motion.div>
+        {/* Phase badge — only shown during active phase */}
+        {cycleInfo.phase === "active" && (
+          <motion.div
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold flex-shrink-0"
+            style={{
+              background: "rgba(255,209,102,0.1)",
+              border: "1px solid rgba(255,209,102,0.25)",
+              color: "#FFD166",
+            }}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.15 }}
+          >
+            {`Day ${cycleInfo.cycleDay}/10`}
+          </motion.div>
+        )}
       </div>
 
       {/* ── GAP PERIOD SCREEN ── */}
@@ -769,8 +774,8 @@ export default function DailyPage() {
               </h3>
               <ul className="flex flex-col gap-2">
                 {[
-                  `Day ${cycleInfo.cycleDay} of 10-day cycle — new puzzles at 5:00 AM PKT`,
-                  "Everyone gets the same puzzles each cycle day",
+                  `Day ${cycleInfo.cycleDay} of 10 — new puzzles at 5:00 AM PKT`,
+                  "Everyone gets the same puzzles each day",
                   "Easy → Medium → Hard for increasing challenge",
                   `Today's puzzles use ${GRID_LABEL[activeMode]} grid (your highest unlocked mode)`,
                   "Complete all 3 to keep your daily streak alive",
